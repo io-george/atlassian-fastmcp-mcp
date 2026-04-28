@@ -1,0 +1,20 @@
+services:
+  confluence-mcp:
+    build: .
+    image: confluence-fastmcp-mcp:latest
+    container_name: confluence-fastmcp-mcp
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 8000
+      MCP_TRANSPORT: http
+    ports:
+      - "${MCP_PUBLISH_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
