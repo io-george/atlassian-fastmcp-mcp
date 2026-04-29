@@ -3,14 +3,21 @@ requires = ["hatchling>=1.18"]
 build-backend = "hatchling.build"
 
 [project]
-name = "confluence-fastmcp-mcp"
-version = "0.1.0"
-description = "FastMCP server for Atlassian Confluence Server/Data Center 7.13.2 (PAT auth)"
+name = "atlassian-fastmcp-mcp"
+version = "0.2.0"
+description = "FastMCP servers for Atlassian Confluence (7.13.2) and Jira (8.20.x) Server/Data Center via PAT auth"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "fonteijne" }]
-keywords = ["mcp", "fastmcp", "confluence", "atlassian", "model-context-protocol"]
+keywords = [
+    "mcp",
+    "fastmcp",
+    "atlassian",
+    "confluence",
+    "jira",
+    "model-context-protocol",
+]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
@@ -34,9 +41,10 @@ dev = [
 
 [project.scripts]
 confluence-fastmcp-mcp = "confluence_fastmcp.server:main"
+jira-fastmcp-mcp = "jira_fastmcp.server:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/confluence_fastmcp"]
+packages = ["src/confluence_fastmcp", "src/jira_fastmcp"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
