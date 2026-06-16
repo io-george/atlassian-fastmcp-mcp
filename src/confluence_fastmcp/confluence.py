@@ -81,7 +81,6 @@ class ConfluenceClient:
         return {
             "Authorization": f"Bearer {self._token}",
             "Accept": "application/json",
-            "Content-Type": "application/json",
         }
 
     async def __aenter__(self) -> ConfluenceClient:
@@ -104,7 +103,7 @@ class ConfluenceClient:
     ) -> dict[str, Any]:
         url = f"{self.api_root}{path}"
         # Always set headers explicitly in case a shared client was injected.
-        headers = self._default_headers()
+        headers = {**self._default_headers(), "Content-Type": "application/json"}
         try:
             resp = await self._client.request(
                 method, url, params=params, json=json, headers=headers
@@ -121,6 +120,45 @@ class ConfluenceClient:
                 f"Confluence request failed: {method} {path}: {snippet}",
                 status_code=resp.status_code,
                 response_text=text,
+            )
+        if not resp.content:
+            return {}
+        try:
+            return resp.json()
+        except ValueError as e:
+            raise ConfluenceError(
+                f"Non-JSON response from Confluence: {resp.text[:500]}"
+            ) from e
+
+    async def _request_multipart(
+        self,
+        method: str,
+        path: str,
+        *,
+        files: dict[str, Any],
+        data: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        url = f"{self.api_root}{path}"
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Accept": "application/json",
+            "X-Atlassian-Token": "no-check",
+        }
+        try:
+            resp = await self._client.request(
+                method, url, files=files, data=data or {}, params=params,
+                headers=headers,
+            )
+        except httpx.HTTPError as e:
+            raise ConfluenceError(f"HTTP transport error: {e!s}") from e
+
+        if resp.status_code >= 400:
+            snippet = resp.text[:1000]
+            raise ConfluenceError(
+                f"Confluence request failed: {method} {path}: {snippet}",
+                status_code=resp.status_code,
+                response_text=resp.text,
             )
         if not resp.content:
             return {}
@@ -162,6 +200,71 @@ class ConfluenceClient:
     ) -> dict[str, Any]:
         return await self._request(
             "GET", "/space", params={"limit": limit, "start": start}
+        )
+
+    async def delete_content(
+        self, content_id: str, *, status: str = "current"
+    ) -> dict[str, Any]:
+        return await self._request(
+            "DELETE", f"/content/{content_id}", params={"status": status}
+        )
+
+    # ----- Attachment endpoints ------------------------------------------------
+
+    async def get_attachments(
+        self,
+        content_id: str,
+        *,
+        start: int = 0,
+        limit: int = 25,
+        filename: str | None = None,
+        expand: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"start": start, "limit": limit}
+        if filename:
+            params["filename"] = filename
+        if expand:
+            params["expand"] = expand
+        return await self._request(
+            "GET", f"/content/{content_id}/child/attachment", params=params
+        )
+
+    async def create_attachment(
+        self,
+        content_id: str,
+        *,
+        file_name: str,
+        file_content: bytes,
+        media_type: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        files = {"file": (file_name, file_content, media_type)}
+        data: dict[str, Any] = {}
+        if comment:
+            data["comment"] = comment
+        return await self._request_multipart(
+            "POST", f"/content/{content_id}/child/attachment",
+            files=files, data=data,
+        )
+
+    async def update_attachment_data(
+        self,
+        content_id: str,
+        attachment_id: str,
+        *,
+        file_name: str,
+        file_content: bytes,
+        media_type: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        files = {"file": (file_name, file_content, media_type)}
+        data: dict[str, Any] = {}
+        if comment:
+            data["comment"] = comment
+        return await self._request_multipart(
+            "POST",
+            f"/content/{content_id}/child/attachment/{attachment_id}/data",
+            files=files, data=data,
         )
 
     # ----- High-level page helpers --------------------------------------------

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 from typing import Any
 
@@ -42,7 +43,9 @@ def build_mcp(settings: Settings | None = None) -> FastMCP:
         instructions=(
             "Tools to read, create, update, and search Atlassian Confluence "
             "Server/Data Center 7.13.2 pages using a Personal Access Token. "
-            "Page bodies use Confluence storage format (XHTML), not Markdown."
+            "Page bodies use Confluence storage format (XHTML), not Markdown. "
+            "Supports attachment management (upload, list, update, delete) "
+            "with base64-encoded file content."
         ),
     )
 
@@ -175,6 +178,134 @@ def build_mcp(settings: Settings | None = None) -> FastMCP:
         async with _build_client(_settings()) as client:
             try:
                 return await client.list_spaces(limit=limit, start=start)
+            except ConfluenceError as e:
+                return _format_error(e)
+
+    # ----- Attachment tools -----------------------------------------------------
+
+    @mcp.tool
+    async def list_attachments(
+        page_id: str,
+        limit: int = 25,
+        start: int = 0,
+        filename: str | None = None,
+    ) -> dict[str, Any]:
+        """List attachments on a Confluence page.
+
+        Args:
+            page_id: Numeric page ID (string).
+            limit: Max results (default 25).
+            start: Offset for pagination (default 0).
+            filename: Optional exact filename filter.
+
+        Returns the Confluence attachments response (with `results` array),
+        or an error dict.
+        """
+        async with _build_client(_settings()) as client:
+            try:
+                return await client.get_attachments(
+                    page_id, start=start, limit=limit, filename=filename,
+                )
+            except ConfluenceError as e:
+                return _format_error(e)
+
+    @mcp.tool
+    async def upload_attachment(
+        page_id: str,
+        file_name: str,
+        file_content_base64: str,
+        media_type: str = "application/octet-stream",
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        """Upload a new attachment to a Confluence page.
+
+        If an attachment with the same filename already exists, use
+        `update_attachment` instead.
+
+        Args:
+            page_id: Numeric page ID to attach to.
+            file_name: Filename for the attachment (e.g. "diagram.png").
+            file_content_base64: File content encoded as base64 string.
+            media_type: MIME type (default "application/octet-stream").
+            comment: Optional version comment.
+
+        Returns the created attachment object, or an error dict.
+        """
+        try:
+            file_bytes = base64.b64decode(file_content_base64)
+        except Exception as e:
+            return {"ok": False, "error": f"Invalid base64 content: {e}"}
+        async with _build_client(_settings()) as client:
+            try:
+                return await client.create_attachment(
+                    page_id,
+                    file_name=file_name,
+                    file_content=file_bytes,
+                    media_type=media_type,
+                    comment=comment,
+                )
+            except ConfluenceError as e:
+                return _format_error(e)
+
+    @mcp.tool
+    async def update_attachment(
+        page_id: str,
+        attachment_id: str,
+        file_name: str,
+        file_content_base64: str,
+        media_type: str = "application/octet-stream",
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        """Replace the binary data of an existing attachment.
+
+        Use `list_attachments` first to find the attachment ID.
+
+        Args:
+            page_id: Numeric page ID the attachment belongs to.
+            attachment_id: Numeric attachment ID (from list_attachments).
+            file_name: Filename for the new version.
+            file_content_base64: New file content encoded as base64 string.
+            media_type: MIME type (default "application/octet-stream").
+            comment: Optional version comment.
+
+        Returns the updated attachment object, or an error dict.
+        """
+        try:
+            file_bytes = base64.b64decode(file_content_base64)
+        except Exception as e:
+            return {"ok": False, "error": f"Invalid base64 content: {e}"}
+        async with _build_client(_settings()) as client:
+            try:
+                return await client.update_attachment_data(
+                    page_id, attachment_id,
+                    file_name=file_name,
+                    file_content=file_bytes,
+                    media_type=media_type,
+                    comment=comment,
+                )
+            except ConfluenceError as e:
+                return _format_error(e)
+
+    @mcp.tool
+    async def delete_attachment(
+        attachment_id: str,
+        purge: bool = False,
+    ) -> dict[str, Any]:
+        """Delete an attachment (move to trash, or permanently purge).
+
+        Args:
+            attachment_id: Numeric attachment ID.
+            purge: If True, permanently deletes (irreversible). If False
+                (default), moves to Space Trash.
+
+        Returns `{ok: true}` on success, or an error dict.
+        """
+        async with _build_client(_settings()) as client:
+            try:
+                await client.delete_content(attachment_id, status="current")
+                if purge:
+                    await client.delete_content(attachment_id, status="trashed")
+                return {"ok": True, "attachment_id": attachment_id, "purged": purge}
             except ConfluenceError as e:
                 return _format_error(e)
 
